@@ -82,6 +82,27 @@ namespace iTaxSuite.WebApi.Controllers
                 return StatusCode(500, ex.GetBaseException().Message);
             }
         }
+
+        [HttpPost]
+        [Route("fetchsinglesaletrx")]
+        public async Task<IActionResult> FetchSingleSaleTrx(SaleBatchTrxSrcKey saleBatchTrxSrcKey)
+        {
+            string _method_ = "FetchSingleSaleTrx";
+            try
+            {
+                var result = await _saleService.FetchSingleInvoice(saleBatchTrxSrcKey);
+                if (result.IsSuccess)
+                    return Ok(result.GetValue());
+                else
+                    return StatusCode(500, result.GetError());
+            }
+            catch (Exception ex)
+            {
+                UI.Error(ex, $"{_method_} error : {ex.GetBaseException().Message}");
+                return StatusCode(500, ex.GetBaseException().Message);
+            }
+        }
+
         [HttpPost]
         [Route("resyncsaleinv")]
         public async Task<IActionResult> ReSyncSaleInvoice(SaleTrxKey saleTrxKey)

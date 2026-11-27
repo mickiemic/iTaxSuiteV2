@@ -827,6 +827,11 @@ namespace iTaxSuite.Library.Models.ViewModels
         [StringLength(32)]
         public string BatchNumber { get; set; }
     }
+    public class SaleBatchTrxSrcKey : SaleBatchTrxKey
+    {
+        [StringLength(2)]
+        public string SourceApp { get; set; }
+    }
 
     public class EtimsSalesView
     {

@@ -6,6 +6,7 @@ using iTaxSuite.Library.Models.Entities;
 using iTaxSuite.Library.Models.ViewModels;
 using Microsoft.EntityFrameworkCore;
 using Newtonsoft.Json;
+using Sage.CA.SBS.ERP.Sage300.Common.Models;
 using Scriban;
 using StackExchange.Redis;
 
@@ -48,11 +49,13 @@ namespace iTaxSuite.Library.Services
             List<EtimsSalesView> results = new();
             ScribanHelper scribanHelper = null;
             TemplateContext context = null;
+            bool lockAcquired = false;
             try
             {
-                if (!await _smFetchARInvoices.WaitAsync(0))
+                lockAcquired = await _smFetchARInvoices.WaitAsync(0);
+                if (!lockAcquired)
                 {
-                    _strError = "FetchOEInvoices is already running. Please wait for it to complete.";
+                    _strError = "FetchARInvoices is already running. Please wait for it to complete.";
                     UI.Warn($"{_method_} : {_strError}");
                     return _strError;
                 }
@@ -330,7 +333,10 @@ namespace iTaxSuite.Library.Services
             }
             finally
             {
-                _smFetchARInvoices.Release();
+                if (lockAcquired)
+                {
+                    _smFetchARInvoices.Release();
+                }
             }
 
             return results;
@@ -343,11 +349,13 @@ namespace iTaxSuite.Library.Services
             HashSet<string> taxAuthKeys = null;
             var decimalFormat = new DecimalFormatConverter();
             List<EtimsSalesView> results = new();
+            bool lockAcquired = false;
             try
             {
-                if (!await _smFetchARCRNotes.WaitAsync(0))
+                lockAcquired = await _smFetchARCRNotes.WaitAsync(0);
+                if (!lockAcquired)
                 {
-                    _strError = "FetchOEInvoices is already running. Please wait for it to complete.";
+                    _strError = "FetchARCRNotes is already running. Please wait for it to complete.";
                     UI.Warn($"{_method_} : {_strError}");
                     return _strError;
                 }
@@ -616,7 +624,10 @@ namespace iTaxSuite.Library.Services
             }
             finally
             {
-                _smFetchARCRNotes.Release();
+                if (lockAcquired)
+                {
+                    _smFetchARCRNotes.Release();
+                }
             }
 
             return results;
@@ -632,9 +643,11 @@ namespace iTaxSuite.Library.Services
             HashSet<string> taxAuthKeys = null;
             ScribanHelper scribanHelper = null;
             TemplateContext context = null;
+            bool lockAcquired = false;
             try
             {
-                if (!await _smFetchOEInvoices.WaitAsync(0))
+                lockAcquired = await _smFetchOEInvoices.WaitAsync(0);
+                if (!lockAcquired)
                 {
                     _strError = "FetchOEInvoices is already running. Please wait for it to complete.";
                     UI.Warn($"{_method_} : {_strError}");
@@ -694,7 +707,7 @@ namespace iTaxSuite.Library.Services
                     invList.Invoices.RemoveAll(i => invoiceMap.ContainsKey(i.InvoiceNumber));
                     if (invList.Invoices.Count == 0)
                     {
-                        return results;
+                        continue;
                     }
 
                     foreach (var invoice in invList.Invoices)
@@ -876,7 +889,10 @@ namespace iTaxSuite.Library.Services
             }
             finally
             {
-                _smFetchOEInvoices.Release();
+                if (lockAcquired)
+                {
+                    _smFetchOEInvoices.Release();
+                }
             }
 
             return results;
@@ -891,9 +907,11 @@ namespace iTaxSuite.Library.Services
             HashSet<string> taxAuthKeys = null;
             ScribanHelper scribanHelper = null;
             TemplateContext context = null;
+            bool lockAcquired = false;
             try
             {
-                if (!await _smFetchOECRNotes.WaitAsync(0))
+                lockAcquired = await _smFetchOECRNotes.WaitAsync(0);
+                if (!lockAcquired)
                 {
                     _strError = "FetchOECRDRNotes is already running. Please wait for it to complete.";
                     UI.Warn($"{_method_} : {_strError}");
@@ -1146,7 +1164,10 @@ namespace iTaxSuite.Library.Services
             }
             finally
             {
-                _smFetchOECRNotes.Release();
+                if (lockAcquired)
+                {
+                    _smFetchOECRNotes.Release();
+                }
             }
 
             return results;
@@ -1163,7 +1184,7 @@ namespace iTaxSuite.Library.Services
             {
                 if (saleBatchTrxKey == null || string.IsNullOrWhiteSpace(saleBatchTrxKey.DocNumber))
                 {
-                    _strError = $"Invalid filter for OEInvoice => {JsonConvert.SerializeObject(saleBatchTrxKey)}";
+                    _strError = $"Invalid filter for Invoice => {JsonConvert.SerializeObject(saleBatchTrxKey)}";
                     UI.Error($"{_method_} error : {_strError}");
                     return _strError;
                 }
@@ -1181,7 +1202,7 @@ namespace iTaxSuite.Library.Services
                 // var salesTrxData = await _dbContext.SalesTrxData.FirstOrDefaultAsync(x => x.SalesTrxID == oeSaleTrx.SalesTrxID);
                 if (saleTrx.SalesTrxData is null)
                 {
-                    _strError = $"Invalid or missing OEInvoice {saleBatchTrxKey.DocNumber} in SalesTrxData data";
+                    _strError = $"Invalid or missing Invoice {saleBatchTrxKey.DocNumber} in SalesTrxData data";
                     UI.Error($"{_method_} error : {_strError}");
                     return _strError;
                 }
@@ -1196,8 +1217,8 @@ namespace iTaxSuite.Library.Services
                     {
                         saleTrx.RecordStatus = RecordStatus.DEPENDS;
                         saleTrx.Remark = _strError;
-                        return _strError;
                     }
+                    return _strError;
                 }
                 saleTrx = mapResult.GetValue();
 
@@ -1379,6 +1400,472 @@ namespace iTaxSuite.Library.Services
 
             return saleTrx;
         }
+
+        public async Task<Result<SalesTransact, string>> FetchSingleInvoice(SaleBatchTrxSrcKey saleBatchTrxSrcKey)
+        {
+            string _method_ = "FetchSingleInvoice";
+            string _strError = string.Empty;
+            Dictionary<string, S300TaxGroup> taxGroupMap = null;
+            HashSet<string> taxAuthKeys = null;
+            var decimalFormat = new DecimalFormatConverter();
+            try
+            {
+                if (saleBatchTrxSrcKey == null || string.IsNullOrWhiteSpace(saleBatchTrxSrcKey.DocNumber) 
+                    || string.IsNullOrWhiteSpace(saleBatchTrxSrcKey.SourceApp))
+                {
+                    _strError = $"Invalid filter for Invoice => {JsonConvert.SerializeObject(saleBatchTrxSrcKey)}";
+                    UI.Error($"{_method_} error : {_strError}");
+                    return _strError;
+                }
+
+                var existSaleTrx = await _dbContext.SalesTransact.Include(e => e.SalesTrxData)
+                    .AsSplitQuery().FirstOrDefaultAsync(e => e.DocNumber == saleBatchTrxSrcKey.DocNumber);
+                if (existSaleTrx is not null)
+                {
+                    _strError = $"Invoice {existSaleTrx.DocNumber} already exists in SalesTransact data";
+                    UI.Error($"{_method_} error : {_strError}");
+                    return _strError;
+                }
+
+                var gResult = await _masterDataSvc.GetTaxGroups();
+                if (gResult.IsError)
+                {
+                    _strError = "Invalid TaxGroup Cache Setup";
+                    UI.Error($"{_method_} : {_strError}");
+                    return _strError;
+                }
+                taxGroupMap = gResult.GetValue();
+                var authResult = await _masterDataSvc.GetActiveAuthorities();
+                if (authResult.IsError)
+                {
+                    _strError = "Invalid TaxAuth Cache Setup";
+                    UI.Error($"{_method_} : {_strError}");
+                    return _strError;
+                }
+                taxAuthKeys = authResult.GetValue();
+
+                var client = _httpClientFactory.CreateClient();
+                var qParams = new Dictionary<string, string>();
+
+                if (saleBatchTrxSrcKey.SourceApp == "OE")
+                {
+                    #region Sage300 section
+                    qParams["$filter"] = $"InvoiceNumber eq '{saleBatchTrxSrcKey.DocNumber}'";
+
+                    string _reqUrl = string.Format($"{_extSystConfig.ApiAddress}/OE/OEInvoices");
+                    var result = await client.ProcessGetReqBasicAsync<OEInvoices>(_reqUrl, _extSystConfig.Username, _extSystConfig.Password, null, qParams);
+                    if (result == null || result.Invoices.Count == 0)
+                    {
+                        _strError = $"Not Found OEInvoices response from Sage for InvoiceNumber {saleBatchTrxSrcKey.DocNumber}";
+                        UI.Error($"{_method_} error : {_strError}");
+                        return _strError;
+                    }
+
+                    var invoice = result.Invoices.FirstOrDefault(i => i.InvoiceNumber == saleBatchTrxSrcKey.DocNumber);
+                    string strTaxKey = $"{invoice.TaxGroup}:{invoice.TaxReportingTRCurrency}:Sales";
+                    if (!taxGroupMap.ContainsKey(strTaxKey))
+                    {
+                        _strError = $"Tax Setup Missing GroupKey {strTaxKey}";
+                        UI.Error($"{_method_} error : {_strError}");
+                        return _strError;
+                    }
+                    var _taxGroup = taxGroupMap[strTaxKey];
+
+                    Sage.CA.SBS.ERP.Sage300.AR.WebApi.Models.Customer _customer = null;
+                    var sageFilter = new SageDocFilter()
+                    {
+                        docKey = "CustomerNumber",
+                        docNumber = invoice.CustomerNumber
+                    };
+                    var sCustomer = await GetARCustomer(sageFilter);
+                    if (sCustomer.IsError)
+                    {
+                        _strError = sCustomer.GetError();
+                        UI.Error($"{_method_} error : {_strError}");
+                        return _strError;
+                    }
+                    _customer = sCustomer.GetValue();
+                    #endregion
+
+                    var syncChannel = _syncChannelMap[GeneralConst.OE_INVOICE_SYNC];
+                    ScribanHelper scribanHelper = null;
+                    TemplateContext context = null;
+                    if (!string.IsNullOrWhiteSpace(syncChannel.ParseSyntax?.Filter))
+                    {
+                        scribanHelper = new ScribanHelper();
+                        context = new TemplateContext() { MemberRenamer = member => member.Name };
+                        context.PushGlobal(scribanHelper);
+                    }
+
+                    bool _skipDocument = false;
+                    if (!string.IsNullOrWhiteSpace(syncChannel.ParseSyntax?.Filter))
+                    {
+                        scribanHelper["document"] = invoice;
+                        string currEval = syncChannel.ParseSyntax.Filter;
+                        bool evalRes = await ScriptHelper.strToBool(currEval, context);
+                        if (!evalRes)
+                        {
+                            _skipDocument = true;
+                            UI.Info(invoice.InvoiceNumber, $"Skipping Invoice:[{invoice.InvoiceNumber}] :: {currEval} against [{invoice.OrderNumber}] >> {evalRes}");
+                        }
+                    }
+
+                    var oeSaleTrx = new SalesTransact(_clientBranch, _customer, invoice, _taxGroup, taxAuthKeys);
+                    if (_skipDocument)
+                    {
+                        oeSaleTrx.RecordStatus = RecordStatus.INVALID;
+                        oeSaleTrx.Remark = $"Invoice skipped, should not be processed";
+                    }
+                    var mapResult = await _masterDataSvc.MapSalesInvcAttribs(oeSaleTrx, _productSvc);
+                    if (mapResult.IsError)
+                    {
+                        _strError = mapResult.GetError();
+                        UI.Error(invoice.InvoiceNumber, $"{_method_} OEInvoice:{invoice.InvoiceNumber}, MapSalesInvcAttribs error : {_strError}");
+                        if (oeSaleTrx.IsValid())
+                        {
+                            oeSaleTrx.RecordStatus = RecordStatus.DEPENDS;
+                            oeSaleTrx.Remark = _strError;
+                        }
+                    }
+                    else
+                    {
+                        oeSaleTrx = mapResult.GetValue();
+                    }
+
+                    #region Product-Duplicity workaround
+                    if (FixMultiLine && oeSaleTrx.SalesItems.Count > 1)
+                    {
+                        var itemMap = new Dictionary<string, int>();
+                        foreach (var item in oeSaleTrx.SalesItems)
+                        {
+                            if (itemMap.ContainsKey(item.ProductCode))
+                            {
+                                itemMap[item.ProductCode]++;
+                            }
+                            else
+                            {
+                                itemMap.Add(item.ProductCode, 1);
+                            }
+                        }
+                        foreach (var kv in itemMap.Where(x => x.Value > 1))
+                        {
+                            var _amtSum = oeSaleTrx.SalesItems.Where(x => x.ProductCode.Equals(kv.Key)).Sum(x => x.TotalAmount);
+                            var _unitSum = oeSaleTrx.SalesItems.Where(x => x.ProductCode.Equals(kv.Key)).Sum(x => x.UnitPrice * x.Quantity);
+                            var _qtySum = oeSaleTrx.SalesItems.Where(x => x.ProductCode.Equals(kv.Key)).Sum(x => x.Quantity);
+                            var _avgUnitPrice = Math.Round(_amtSum / _qtySum, 2);
+                            var finalItem = oeSaleTrx.SalesItems.First(x => x.ProductCode.Equals(kv.Key));
+                            finalItem.UnitPrice = _avgUnitPrice;
+                            finalItem.Quantity = finalItem.Package = _qtySum;
+                            finalItem.TotalAmount = (_qtySum * _avgUnitPrice);
+
+                            oeSaleTrx.SalesItems.RemoveAll(x => x.ProductCode.Equals(kv.Key));
+                            oeSaleTrx.SalesItems.Add(finalItem);
+                        }
+                    }
+                    #endregion
+
+                    var dTaxSaveSaleReq = new DTaxSaveSaleReq(_clientBranch, invoice, oeSaleTrx, _taxGroup, taxAuthKeys, _customer);
+                    UI.Info(oeSaleTrx.DocNumber, $"<< {oeSaleTrx.DocNumber} DTaxSaveSaleReq : {JsonConvert.SerializeObject(dTaxSaveSaleReq, decimalFormat)}");
+                    if (oeSaleTrx.IsValid())
+                    {
+                        if (oeSaleTrx.RecordStatus == RecordStatus.NONE)
+                            oeSaleTrx.RecordStatus = RecordStatus.QUEUEDOUT;
+                        else
+                            oeSaleTrx.RecordStatus = RecordStatus.DEPENDS;
+                    }
+
+                    var salesTrxData = new SalesTrxData(oeSaleTrx, dTaxSaveSaleReq, invoice);
+                    if (_skipDocument)
+                    {
+                        salesTrxData.ClearRequestData();
+                    }
+                    oeSaleTrx.SalesTrxData = salesTrxData;
+                    UI.Info(oeSaleTrx.DocNumber, $"<< {oeSaleTrx.DocNumber} SalesTransact : {JsonConvert.SerializeObject(oeSaleTrx, decimalFormat)}");
+
+                    using (var _dbTrans = await _dbContext.Database.BeginTransactionAsync())
+                    {
+                        int _etrSeqValue = _clientBranch.SaleInvoiceSeq;
+                        try
+                        {
+                            if (_dbContext.SalesTransact.AddIfNotExists(oeSaleTrx, p => p.DocNumber == oeSaleTrx.DocNumber) == null)
+                            {
+                                _strError = $"OEInvoice {oeSaleTrx.DocNumber} Already Exists";
+                                UI.Warn(oeSaleTrx.DocNumber, _strError);
+                                return _strError;
+                            }
+                            _dbContext.Attach(_clientBranch);
+                            if (_dbContext.SaveChanges() < 1)
+                            {
+                                throw new Exception($"OEInvoice {oeSaleTrx.DocNumber} saving to database failed");
+                            }
+
+                            _clientBranch.SaleInvoiceSeq = (_etrSeqValue + 1);
+
+                            if (!await _masterDataSvc.UpdateBranchTrxAsync(_clientBranch, _dbContext))
+                            {
+                                throw new Exception($"{_method_} - UpdateBranchTrxAsync : Failed Updating ClientBranch Details");
+                            }
+                            if (!await _masterDataSvc.SaveSyncTrxChannel(syncChannel, _dbContext))
+                            {
+                                UI.Error(oeSaleTrx.DocNumber, $"{_method_} - SaveSyncSchedule : Failed Updating SyncTrxChannel");
+                            }
+
+                            int changes = await _dbContext.SaveChangesAsync();
+                            if (changes < 1)
+                            {
+                                throw new Exception($"OEInvoice {oeSaleTrx.DocNumber} saving to database failed");
+                            }
+
+                            await _dbTrans.CommitAsync();
+                            _dbContext.ChangeTracker.Clear();
+
+                            await _masterDataSvc.UpdateSyncTrxTracker(syncChannel);
+                        }
+                        catch (Exception iex)
+                        {
+                            await _dbTrans.RollbackAsync();
+                            _dbContext.ChangeTracker.Clear();
+                            _clientBranch.SaleInvoiceSeq = _etrSeqValue;
+                            _strError = $"{_method_} OEInvoice:{oeSaleTrx.DocNumber} save valid record error : {iex.GetBaseException().Message}";
+                            UI.Error(iex, oeSaleTrx.DocNumber, _strError);
+                            return _strError;
+                        }
+                    }
+
+                    return oeSaleTrx;
+                }
+                else if (saleBatchTrxSrcKey.SourceApp == "AR")
+                {
+                    #region Sage300 section
+                    if (string.IsNullOrWhiteSpace(saleBatchTrxSrcKey.BatchNumber))
+                    {
+                        _strError = $"Invalid filter for ARInvoice => {JsonConvert.SerializeObject(saleBatchTrxSrcKey)}";
+                        UI.Error($"{_method_} error : {_strError}");
+                        return _strError;
+                    }
+
+                    string _reqUrl = string.Format($"{_extSystConfig.ApiAddress}/AR/ARInvoiceBatches");
+                    qParams["$filter"] = $"BatchStatus eq 'Posted' and SourceApplication eq 'AR' and BatchNumber eq {saleBatchTrxSrcKey.BatchNumber}";
+
+                    var invoiceBatches = await client.ProcessGetReqBasicAsync<ARInvoiceBatches>(_reqUrl, _extSystConfig.Username, _extSystConfig.Password,
+                            null, qParams);
+                    if (invoiceBatches == null || invoiceBatches.InvoiceBatches.Count == 0)
+                    {
+                        _strError = $"Not Found ARInvoices response from Sage for BatchNumber {saleBatchTrxSrcKey.DocNumber}";
+                        UI.Error($"{_method_} error : {_strError}");
+                        return _strError;
+                    }
+
+                    var invBatch = invoiceBatches.InvoiceBatches.FirstOrDefault();
+                    if (invBatch == null)
+                    {
+                        _strError = $"Missing ARInvoices response from Results for BatchNumber {saleBatchTrxSrcKey.DocNumber}";
+                        UI.Error($"{_method_} error : {_strError}");
+                        return _strError;
+                    }
+
+                    Sage.CA.SBS.ERP.Sage300.AR.WebApi.Models.Invoice invoice = null;
+                    if (string.IsNullOrWhiteSpace(saleBatchTrxSrcKey.DocNumber))
+                        invoice = invBatch.Invoices.FirstOrDefault(x => x.DocumentType ==
+                        Sage.CA.SBS.ERP.Sage300.AR.WebApi.Models.Invoice.DocumentTypeEnum.Invoice);
+                    else
+                        invoice = invBatch.Invoices.FirstOrDefault(x => x.DocumentType ==
+                        Sage.CA.SBS.ERP.Sage300.AR.WebApi.Models.Invoice.DocumentTypeEnum.Invoice
+                        && x.DocumentNumber == saleBatchTrxSrcKey.DocNumber);
+                    if (invoice == null)
+                    {
+                        _strError = $"ARInvoices BatchNumber {saleBatchTrxSrcKey.DocNumber} has no Invoice with DocumentNumber:{saleBatchTrxSrcKey.DocNumber}";
+                        UI.Error($"{_method_} error : {_strError}");
+                        return _strError;
+                    }
+
+                    string strTaxKey = $"{invoice.TaxGroup}:{invoice.TaxReportingCurrencyCode}:Sales";
+                    if (!taxGroupMap.ContainsKey(strTaxKey))
+                    {
+                        _strError = $"Tax Setup Missing GroupKey {strTaxKey}";
+                        UI.Error($"{_method_} error : {_strError}");
+                        return _strError;
+                    }
+                    var _taxGroup = taxGroupMap[strTaxKey];
+
+                    Sage.CA.SBS.ERP.Sage300.AR.WebApi.Models.Customer _customer = null;
+                    var sageFilter = new SageDocFilter()
+                    {
+                        docKey = "CustomerNumber",
+                        docNumber = invoice.CustomerNumber
+                    };
+                    var sCustomer = await GetARCustomer(sageFilter);
+                    if (sCustomer.IsError)
+                    {
+                        _strError = sCustomer.GetError();
+                        UI.Error($"{_method_} error : {_strError}");
+                        return _strError;
+                    }
+                    _customer = sCustomer.GetValue();
+                    #endregion
+
+                    var syncChannel = _syncChannelMap[GeneralConst.OE_INVOICE_SYNC];
+                    ScribanHelper scribanHelper = null;
+                    TemplateContext context = null;
+                    if (!string.IsNullOrWhiteSpace(syncChannel.ParseSyntax?.Filter))
+                    {
+                        scribanHelper = new ScribanHelper();
+                        context = new TemplateContext() { MemberRenamer = member => member.Name };
+                        context.PushGlobal(scribanHelper);
+                    }
+
+                    bool _skipDocument = false;
+                    if (!string.IsNullOrWhiteSpace(syncChannel.ParseSyntax?.Filter))
+                    {
+                        scribanHelper["document"] = invoice;
+                        string currEval = syncChannel.ParseSyntax.Filter;
+                        bool evalRes = await ScriptHelper.strToBool(currEval, context);
+                        if (!evalRes)
+                        {
+                            _skipDocument = true;
+                            UI.Info($"{invoice.BatchNumber}:{invoice.DocumentNumber}", $"Skipping Invoice:[{invoice.DocumentNumber}] :: {currEval} >> {evalRes}");
+                        }
+                    }
+
+                    var arSaleTrx = new SalesTransact(_clientBranch, _customer, invoice, _taxGroup, taxAuthKeys);
+                    if (_skipDocument)
+                    {
+                        arSaleTrx.RecordStatus = RecordStatus.INVALID;
+                        arSaleTrx.Remark = $"Invoice skipped, should not be processed";
+                    }
+                    var mapResult = await _masterDataSvc.MapSalesInvcAttribs(arSaleTrx, _productSvc);
+                    if (mapResult.IsError)
+                    {
+                        _strError = mapResult.GetError();
+                        UI.Error($"{invoice.BatchNumber}:{invoice.DocumentNumber}", $"{_method_} ARInvoice:[{invoice.BatchNumber}:{invoice.DocumentNumber}] MapSalesInvcAttribs error : {_strError}");
+                        if (arSaleTrx.IsValid())
+                        {
+                            arSaleTrx.RecordStatus = RecordStatus.DEPENDS;
+                            arSaleTrx.Remark = _strError;
+                        }
+                    }
+                    else
+                    {
+                        arSaleTrx = mapResult.GetValue();
+                    }
+
+                    #region Product-Duplicity workaround
+                    if (FixMultiLine && arSaleTrx.SalesItems.Count > 1)
+                    {
+                        var itemMap = new Dictionary<string, int>();
+                        foreach (var item in arSaleTrx.SalesItems)
+                        {
+                            if (itemMap.ContainsKey(item.ProductCode))
+                            {
+                                itemMap[item.ProductCode]++;
+                            }
+                            else
+                            {
+                                itemMap.Add(item.ProductCode, 1);
+                            }
+                        }
+                        foreach (var kv in itemMap.Where(x => x.Value > 1))
+                        {
+                            var _amtSum = arSaleTrx.SalesItems.Where(x => x.ProductCode.Equals(kv.Key)).Sum(x => x.TotalAmount);
+                            var _unitSum = arSaleTrx.SalesItems.Where(x => x.ProductCode.Equals(kv.Key)).Sum(x => x.UnitPrice * x.Quantity);
+                            var _qtySum = arSaleTrx.SalesItems.Where(x => x.ProductCode.Equals(kv.Key)).Sum(x => x.Quantity);
+                            var _avgUnitPrice = Math.Round(_amtSum / _qtySum, 2);
+                            var finalItem = arSaleTrx.SalesItems.First(x => x.ProductCode.Equals(kv.Key));
+                            finalItem.UnitPrice = _avgUnitPrice;
+                            finalItem.Quantity = finalItem.Package = _qtySum;
+                            finalItem.TotalAmount = (_qtySum * _avgUnitPrice);
+
+                            arSaleTrx.SalesItems.RemoveAll(x => x.ProductCode.Equals(kv.Key));
+                            arSaleTrx.SalesItems.Add(finalItem);
+                        }
+                    }
+                    #endregion
+
+                    var dTaxSaveSaleReq = new DTaxSaveSaleReq(_clientBranch, invoice, arSaleTrx, _taxGroup, taxAuthKeys, _customer);
+                    UI.Info($"{invoice.BatchNumber}:{invoice.DocumentNumber}", $"<< ARInvoice:[{invoice.BatchNumber}:{invoice.DocumentNumber}] DTaxSaveSaleReq : {JsonConvert.SerializeObject(dTaxSaveSaleReq, decimalFormat)}");
+                    if (arSaleTrx.IsValid())
+                    {
+                        if (arSaleTrx.RecordStatus == RecordStatus.NONE)
+                            arSaleTrx.RecordStatus = RecordStatus.QUEUEDOUT;
+                        else
+                            arSaleTrx.RecordStatus = RecordStatus.DEPENDS;
+                    }
+
+                    var salesTrxData = new SalesTrxData(arSaleTrx, dTaxSaveSaleReq, invoice);
+                    if (_skipDocument)
+                    {
+                        salesTrxData.ClearRequestData();
+                    }
+                    arSaleTrx.SalesTrxData = salesTrxData;
+                    UI.Info($"{invoice.BatchNumber}:{invoice.DocumentNumber}", $"<< ARInvoice:[{invoice.BatchNumber}:{invoice.DocumentNumber}] SalesTransact : {JsonConvert.SerializeObject(arSaleTrx, decimalFormat)}");
+
+                    using (var _dbTrans = await _dbContext.Database.BeginTransactionAsync())
+                    {
+                        int _etrSeqValue = _clientBranch.SaleInvoiceSeq;
+                        try
+                        {
+                            if (_dbContext.SalesTransact.AddIfNotExists(arSaleTrx, p => p.DocNumber == arSaleTrx.DocNumber) == null)
+                            {
+                                _strError = $"ARInvoice:[{invoice.BatchNumber}:{invoice.DocumentNumber}]  Already Exists";
+                                UI.Warn($"{invoice.BatchNumber}:{invoice.DocumentNumber}", _strError);
+                                return _strError;
+                            }
+                            _dbContext.Attach(_clientBranch);
+                            if (_dbContext.SaveChanges() < 1)
+                            {
+                                throw new Exception($"ARInvoice:[{invoice.BatchNumber}:{invoice.DocumentNumber}]  saving to database failed");
+                            }
+
+                            _clientBranch.SaleInvoiceSeq = (_etrSeqValue + 1);
+
+                            if (!await _masterDataSvc.UpdateBranchTrxAsync(_clientBranch, _dbContext))
+                            {
+                                throw new Exception($"{_method_} - UpdateBranchTrxAsync : Failed Updating ClientBranch Details");
+                            }
+                            if (!await _masterDataSvc.SaveSyncTrxChannel(syncChannel, _dbContext))
+                            {
+                                UI.Error($"{invoice.BatchNumber}:{invoice.DocumentNumber}", $"{_method_} - SaveSyncSchedule : Failed Updating SyncTrxChannel");
+                            }
+
+                            int changes = await _dbContext.SaveChangesAsync();
+                            if (changes < 1)
+                            {
+                                throw new Exception($"ARInvoice:[{invoice.BatchNumber}:{invoice.DocumentNumber}]  saving to database failed");
+                            }
+
+                            await _dbTrans.CommitAsync();
+                            _dbContext.ChangeTracker.Clear();
+
+                            await _masterDataSvc.UpdateSyncTrxTracker(syncChannel);
+                        }
+                        catch (Exception iex)
+                        {
+                            await _dbTrans.RollbackAsync();
+                            _dbContext.ChangeTracker.Clear();
+                            _clientBranch.SaleInvoiceSeq = _etrSeqValue;
+                            _strError = $"{_method_} save valid record error : {iex.GetBaseException().Message}";
+                            UI.Error(iex, $"{invoice.BatchNumber}:{invoice.DocumentNumber}", _strError);
+                            return _strError;
+                        }
+                    }
+
+                    return arSaleTrx;
+                }
+                else
+                {
+                    _strError = $"Invalid SourceApp {saleBatchTrxSrcKey.SourceApp} for DocNumber {saleBatchTrxSrcKey.DocNumber}";
+                    UI.Error($"{_method_} error : {_strError}");
+                    return _strError;
+                }
+            }
+            catch (Exception ex)
+            {
+                UI.Error(ex, $"{_method_} error : {ex.GetBaseException()}");
+                return ex.GetBaseException().Message;
+            }
+
+        }
+
         public async Task<Result<SalesTransact, string>> ReSyncTaxInvoice(SaleTrxKey saleTrxKey)
         {
             string _method_ = "ReSyncTaxInvoice";

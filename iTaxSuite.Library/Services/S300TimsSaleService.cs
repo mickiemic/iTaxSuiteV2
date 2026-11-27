@@ -1679,5 +1679,10 @@ namespace iTaxSuite.Library.Services
         {
             throw new NotImplementedException();
         }
+
+        public Task<Result<SalesTransact, string>> FetchSingleInvoice(SaleBatchTrxSrcKey saleBatchTrxSrcKey)
+        {
+            throw new NotImplementedException();
+        }
     }
 }
