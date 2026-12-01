@@ -349,6 +349,8 @@ namespace iTaxSuite.Library.Services
             HashSet<string> taxAuthKeys = null;
             var decimalFormat = new DecimalFormatConverter();
             List<EtimsSalesView> results = new();
+            ScribanHelper scribanHelper = null;
+            TemplateContext context = null;
             bool lockAcquired = false;
             try
             {
@@ -387,6 +389,13 @@ namespace iTaxSuite.Library.Services
                     return _strError;
                 }
                 taxAuthKeys = authResult.GetValue();
+
+                if (!string.IsNullOrWhiteSpace(syncChannel.ParseSyntax?.Filter))
+                {
+                    scribanHelper = new ScribanHelper();
+                    context = new TemplateContext() { MemberRenamer = member => member.Name };
+                    context.PushGlobal(scribanHelper);
+                }
 
                 bool loop = true;
                 int _invoiceCount = 0;
@@ -433,6 +442,8 @@ namespace iTaxSuite.Library.Services
 
                         foreach (var crNote in arCRNotes)
                         {
+                            bool _skipDocument = false;
+
                             if (_lastInvBatch != crNote.BatchNumber)
                             {
                                 syncChannel.UpdateTracker(crNote.BatchNumber.ToString());
@@ -445,6 +456,18 @@ namespace iTaxSuite.Library.Services
                                 }
                             }
                             _lastInvBatch = crNote.BatchNumber;
+
+                            if (!string.IsNullOrWhiteSpace(syncChannel.ParseSyntax?.Filter))
+                            {
+                                scribanHelper["document"] = crNote;
+                                string currEval = syncChannel.ParseSyntax.Filter;
+                                bool evalRes = await ScriptHelper.strToBool(currEval, context);
+                                if (!evalRes)
+                                {
+                                    _skipDocument = true;
+                                    UI.Info($"{crNote.BatchNumber}:{crNote.DocumentNumber}", $"Skipping Invoice:[{crNote.DocumentNumber}] :: {currEval} >> {evalRes}");
+                                }
+                            }
 
                             string strTaxKey = $"{crNote.TaxGroup}:{crNote.TaxReportingCurrencyCode}:Sales";
                             if (!taxGroupMap.ContainsKey(strTaxKey))
@@ -471,6 +494,11 @@ namespace iTaxSuite.Library.Services
                             _customer = sCustomer.GetValue();
 
                             var arSaleTrx = new SalesTransact(_clientBranch, _customer, crNote, _taxGroup, taxAuthKeys);
+                            if (_skipDocument)
+                            {
+                                arSaleTrx.RecordStatus = RecordStatus.INVALID;
+                                arSaleTrx.Remark = $"CreditDebitNote skipped, should not be processed";
+                            }
                             var mapResult = await _masterDataSvc.MapSalesInvcAttribs(arSaleTrx, _productSvc);
                             if (mapResult.IsError)
                             {
@@ -548,6 +576,13 @@ namespace iTaxSuite.Library.Services
                                 arSaleTrx.RecordStatus = RecordStatus.QUEUEDOUT;
                             else if (arSaleTrx.RecordStatus != RecordStatus.INVALID)
                                 arSaleTrx.RecordStatus = RecordStatus.DEPENDS;
+
+                            if (arSaleTrx.DocType == DocumentType.DEBITNOTE)
+                            {
+                                _skipDocument = true;
+                                arSaleTrx.RecordStatus = RecordStatus.INVALID;
+                                arSaleTrx.Remark = $"Invalid DocType DebitNote [{crNote.BatchNumber}:{crNote.DocumentNumber}] are not supported";
+                            }
 
                             var salesTrxData = new SalesTrxData(arSaleTrx, dTaxSaveCNoteReq, crNote);
                             arSaleTrx.SalesTrxData = salesTrxData;
@@ -1089,6 +1124,12 @@ namespace iTaxSuite.Library.Services
                                 oeSaleTrx.RecordStatus = RecordStatus.QUEUEDOUT;
                             else
                                 oeSaleTrx.RecordStatus = RecordStatus.DEPENDS;
+                        }
+                        if (oeSaleTrx.DocType == DocumentType.DEBITNOTE)
+                        {
+                            _skipDocument = true;
+                            oeSaleTrx.RecordStatus = RecordStatus.INVALID;
+                            oeSaleTrx.Remark = $"Invalid DocType DebitNotes {oeSaleTrx.DocNumber} are not supported";
                         }
 
                         var salesTrxData = new SalesTrxData(oeSaleTrx, dTaxSaveCNoteReq, crNote);
@@ -3007,7 +3048,7 @@ namespace iTaxSuite.Library.Services
                             .SetProperty(x => x.QRImage, qrData)
                             //.SetProperty(x => x.SDCID, saleCallback.CBData.SerialNumber)
                             .SetProperty(x => x.InternalData, saleCallback.CBData.InternalData)
-                            .SetProperty(x => x.ReceiptNumber, saleCallback.CBData.ReceiptNumber)
+                            .SetProperty(x => x.ReceiptNumber, Convert.ToInt32(saleCallback.CBData.InvoiceNumber))
                             .SetProperty(x => x.ReceiptSignature, saleCallback.CBData.ReceiptSignature)
                             .SetProperty(x => x.Tries, x => x.Tries + 1)
                             .SetProperty(x => x.LastTry, tStamp)
@@ -3192,7 +3233,7 @@ namespace iTaxSuite.Library.Services
                                 .SetProperty(x => x.QRImage, qrData)
                                 .SetProperty(x => x.SDCID, saleTrxResp.SerialNumber)
                                 .SetProperty(x => x.InternalData, saleTrxResp.InternalData)
-                                .SetProperty(x => x.ReceiptNumber, saleTrxResp.ReceiptNumber)
+                                .SetProperty(x => x.ReceiptNumber, saleTrxResp.InvoiceNumber)
                                 .SetProperty(x => x.ReceiptSignature, saleTrxResp.ReceiptSignature)
                                 .SetProperty(x => x.ExternalURL, saleTrxResp.SaleDetailURL)
                                 .SetProperty(x => x.OfflineURL, saleTrxResp.OfflineURL)

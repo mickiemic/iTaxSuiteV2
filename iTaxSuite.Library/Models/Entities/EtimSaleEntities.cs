@@ -253,43 +253,50 @@ namespace iTaxSuite.Library.Models.Entities
         }
 
         public SalesTransact(ClientBranch clientBranch, Sage.CA.SBS.ERP.Sage300.AR.WebApi.Models.Customer customer, 
-            Sage.CA.SBS.ERP.Sage300.OE.WebApi.Models.CreditDebitNote crNote, S300TaxGroup taxGroup, HashSet<string> taxAuthKeys)
+            Sage.CA.SBS.ERP.Sage300.OE.WebApi.Models.CreditDebitNote crDrNote, S300TaxGroup taxGroup, HashSet<string> taxAuthKeys)
             : this()
         {
             BranchCode = clientBranch.BranchCode;
-            DocNumber = crNote.CreditDebitNoteNumber;
-            RefInvNumber = crNote.InvoiceNumber;
+            DocNumber = crDrNote.CreditDebitNoteNumber;
+            RefInvNumber = crDrNote.InvoiceNumber;
             if (string.IsNullOrWhiteSpace(RefInvNumber))
             {
                 RecordStatus = RecordStatus.INVALID;
                 Remark = $"Invalid CreditNote {DocNumber} with no reference invoice number";
             }
-            DocType = DocumentType.CREDITNOTE;
+            if (crDrNote.CreditDebitNoteType == Sage.CA.SBS.ERP.Sage300.OE.WebApi.Models.CreditDebitNote.CreditDebitNoteTypeEnum.DebitNote)
+            {
+                DocType = DocumentType.DEBITNOTE;
+            } 
+            else 
+            {
+                DocType = DocumentType.DEBITNOTE;
+            }
             ReqType = ETIMSReqType.SAVE_SALE;
-            DocStamp = crNote.InvoiceDate.Value;
+            DocStamp = crDrNote.InvoiceDate.Value;
             SourceApp = "OE";
             EtrSeqNumber = clientBranch.SaleInvoiceSeq;
 
-            CustNumber = crNote.CustomerNumber;
-            CustName = crNote.BillTo;
+            CustNumber = crDrNote.CustomerNumber;
+            CustName = crDrNote.BillTo;
             if (customer != null)
             {
                 CustName = customer.CustomerName.Trim();
                 CustTaxNumber = customer.TaxRegistrationNumber1.Trim();
             }
 
-            DocSrcCurr = crNote.InvoiceSourceCurrency;
-            DocHomeCurr = crNote.InvoiceHomeCurrency;
-            DocExchRate = crNote.InvoiceRate;
-            DocRateDate = crNote.InvoiceRateDate.Value;
-            SrcTotAmtWTax = crNote.CreditDebitNoteTotal;
-            HomeTotAmtWTax = crNote.CreditDebitNoteTotal * DocExchRate;
-            SrcDiscAmt = crNote.CreditDebitNoteDiscountAmt;
-            HomeDiscAmt = crNote.CreditDebitNoteDiscountAmt * DocExchRate;
-            SrcTBaseAmt = crNote.CreditDebitNoteTotBeforeTax;
-            HomeTBaseAmt = crNote.CreditDebitNoteTotBeforeTax * DocExchRate;
+            DocSrcCurr = crDrNote.InvoiceSourceCurrency;
+            DocHomeCurr = crDrNote.InvoiceHomeCurrency;
+            DocExchRate = crDrNote.InvoiceRate;
+            DocRateDate = crDrNote.InvoiceRateDate.Value;
+            SrcTotAmtWTax = crDrNote.CreditDebitNoteTotal;
+            HomeTotAmtWTax = crDrNote.CreditDebitNoteTotal * DocExchRate;
+            SrcDiscAmt = crDrNote.CreditDebitNoteDiscountAmt;
+            HomeDiscAmt = crDrNote.CreditDebitNoteDiscountAmt * DocExchRate;
+            SrcTBaseAmt = crDrNote.CreditDebitNoteTotBeforeTax;
+            HomeTBaseAmt = crDrNote.CreditDebitNoteTotBeforeTax * DocExchRate;
 
-            foreach (var line in crNote.CreditDebitDetails)
+            foreach (var line in crDrNote.CreditDebitDetails)
             {
                 var salesItem = SalesItem.CreateItem(this, line, taxGroup, taxAuthKeys);
                 if (salesItem is not null)
@@ -301,25 +308,25 @@ namespace iTaxSuite.Library.Models.Entities
                 RecordStatus = RecordStatus.INVALID;
             }
 
-            if (!string.IsNullOrWhiteSpace(crNote.TaxAuthority1) && taxAuthKeys.Contains(crNote.TaxAuthority1))
+            if (!string.IsNullOrWhiteSpace(crDrNote.TaxAuthority1) && taxAuthKeys.Contains(crDrNote.TaxAuthority1))
             {
-                SrcTotTaxAmt += crNote.TotalTaxAmount1;
+                SrcTotTaxAmt += crDrNote.TotalTaxAmount1;
             }
-            if (!string.IsNullOrWhiteSpace(crNote.TaxAuthority2) && taxAuthKeys.Contains(crNote.TaxAuthority2))
+            if (!string.IsNullOrWhiteSpace(crDrNote.TaxAuthority2) && taxAuthKeys.Contains(crDrNote.TaxAuthority2))
             {
-                SrcTotTaxAmt += crNote.TotalTaxAmount2;
+                SrcTotTaxAmt += crDrNote.TotalTaxAmount2;
             }
-            if (!string.IsNullOrWhiteSpace(crNote.TaxAuthority3) && taxAuthKeys.Contains(crNote.TaxAuthority3))
+            if (!string.IsNullOrWhiteSpace(crDrNote.TaxAuthority3) && taxAuthKeys.Contains(crDrNote.TaxAuthority3))
             {
-                SrcTotTaxAmt += crNote.TotalTaxAmount3;
+                SrcTotTaxAmt += crDrNote.TotalTaxAmount3;
             }
-            if (!string.IsNullOrWhiteSpace(crNote.TaxAuthority4) && taxAuthKeys.Contains(crNote.TaxAuthority4))
+            if (!string.IsNullOrWhiteSpace(crDrNote.TaxAuthority4) && taxAuthKeys.Contains(crDrNote.TaxAuthority4))
             {
-                SrcTotTaxAmt += crNote.TotalTaxAmount4;
+                SrcTotTaxAmt += crDrNote.TotalTaxAmount4;
             }
-            if (!string.IsNullOrWhiteSpace(crNote.TaxAuthority5) && taxAuthKeys.Contains(crNote.TaxAuthority5))
+            if (!string.IsNullOrWhiteSpace(crDrNote.TaxAuthority5) && taxAuthKeys.Contains(crDrNote.TaxAuthority5))
             {
-                SrcTotTaxAmt += crNote.TotalTaxAmount5;
+                SrcTotTaxAmt += crDrNote.TotalTaxAmount5;
             }
             HomeTotTaxAmt = SrcTotTaxAmt * DocExchRate;
 
